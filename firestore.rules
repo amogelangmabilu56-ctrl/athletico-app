@@ -1,0 +1,38 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function role() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+    function isAdmin() { return signedIn() && role() == 'admin'; }
+    function canManage() { return signedIn() && role() in ['admin', 'manager']; }
+    function isStaff() { return signedIn() && role() in ['admin', 'manager', 'coach']; }
+
+    // Accounts: a new user may create only their own profile, as a parent (no access yet).
+    // Only an admin can change roles.
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isStaff());
+      allow create: if signedIn() && request.auth.uid == uid
+                    && request.resource.data.role == 'parent';
+      allow update: if isAdmin();
+    }
+
+    match /teams/{id} {
+      allow read: if isStaff();
+      allow write: if canManage();
+    }
+
+    // Children's personal details: staff only, managed by admin and managers.
+    match /players/{id} {
+      allow read: if isStaff();
+      allow write: if canManage();
+    }
+
+    match /sessions/{id} {
+      allow read: if isStaff();
+      allow write: if isStaff();
+    }
+  }
+}
