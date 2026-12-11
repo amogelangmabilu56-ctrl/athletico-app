@@ -47,6 +47,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 .badge{width:46px;height:46px;border-radius:10px;background:#fff;object-fit:cover;flex:none;border:2px solid var(--gold)}
 .login-logo{display:block;width:150px;height:auto;margin:0 auto 12px;border-radius:14px}
 .login h2,.login p{text-align:center}
+.err{color:var(--bad);margin:0 0 10px}
 </style>
 </head>
 <body>
@@ -55,13 +56,13 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 <script type="module">
 import {firebaseConfig} from "./firebase-config.js";
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,sendPasswordResetEmail,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {getFirestore,collection,doc,getDoc,setDoc,addDoc,updateDoc,deleteDoc,onSnapshot} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const app=initializeApp(firebaseConfig), auth=getAuth(app), db=getFirestore(app);
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const S={ready:false,me:null,teams:[],players:[],sessions:[],users:[],view:"dash",team:"",sel:null,pendingName:""};
+const S={ready:false,me:null,teams:[],players:[],sessions:[],users:[],view:"dash",team:"",sel:null,pendingName:"",mode:"staff",msg:"",adminAttempt:false};
 const ROLES=["parent","coach","manager","admin"];
 const STATUS=["present","absent","late","excused"];
 const isStaff=()=>["admin","manager","coach"].includes(S.me?.role);
@@ -84,17 +85,25 @@ onAuthStateChanged(auth,async u=>{
     snap=await getDoc(ref);
   }
   S.me={id:u.uid,...snap.data()};
+  if(S.adminAttempt){S.adminAttempt=false;if(S.me.role!=="admin"){S.msg="This account is not an administrator.";await signOut(auth);return}}
   if(isStaff()){listen("teams","teams");listen("players","players");listen("sessions","sessions")}
   if(S.me.role==="admin")listen("users","users");
   S.ready=true;render();
 });
 
-function loginHTML(){return `<div class="login"><div class="card"><img class="login-logo" src="logo.jpg" alt="Athletico Football Club Rustenburg"><h2>Rustenburg Athletico</h2>
-<p class="mut">Sign in to manage teams, players and training.</p>
-<form data-f="login"><label>Full name (new accounts only)<input name="name" autocomplete="name"></label>
+function loginHTML(){
+  const adm=S.mode==="admin";
+  const tabs=`<div style="display:flex;gap:6px;margin-bottom:14px"><button type="button" class="${adm?"ghost":"on"}" style="flex:1" data-a="mode" data-id="staff">Staff / Parent</button><button type="button" class="${adm?"on":"ghost"}" style="flex:1" data-a="mode" data-id="admin">Admin</button></div>`;
+  const msg=S.msg?`<p class="err">${esc(S.msg)}</p>`:"";
+  const form=adm?`<form data-f="admin"><label>Admin email<input name="email" type="email" required autocomplete="email"></label>
+<label>Password<input name="password" type="password" required autocomplete="current-password"></label>
+<button>Sign in as admin</button><button type="button" class="ghost" data-a="reset">Forgot password?</button></form>`
+  :`<form data-f="login"><label>Full name (new accounts only)<input name="name" autocomplete="name"></label>
 <label>Email<input name="email" type="email" required autocomplete="email"></label>
 <label>Password (6+ characters)<input name="password" type="password" required minlength="6" autocomplete="current-password"></label>
-<div style="display:flex;gap:8px"><button value="in">Sign in</button><button class="ghost" value="up">Create account</button></div></form></div></div>`}
+<div style="display:flex;gap:8px"><button value="in">Sign in</button><button class="ghost" value="up">Create account</button></div></form>`;
+  return `<div class="login"><div class="card"><img class="login-logo" src="logo.jpg" alt="Athletico Football Club Rustenburg"><h2>Rustenburg Athletico</h2>
+<p class="mut">${adm?"Administrator access only.":"Sign in to manage teams, players and training."}</p>${tabs}${msg}${form}</div></div>`}
 
 const TABS=[["dash","Dashboard"],["teams","Teams"],["players","Players"],["train","Training"]];
 
@@ -158,6 +167,8 @@ document.addEventListener("click",async e=>{
     else if(a==="out")await signOut(auth);
     else if(a==="att"){S.sel=id;render()}
     else if(a==="close"){S.sel=null;render()}
+    else if(a==="mode"){S.mode=id;S.msg="";render()}
+    else if(a==="reset"){const em=document.querySelector('form[data-f="admin"] [name=email]')?.value.trim();if(!em){alert("Type your admin email first, then tap Forgot password.");return}await sendPasswordResetEmail(auth,em);alert("If that email has an account, a reset link is on its way. Check your inbox and spam.")}
     else if(a==="del"&&confirm("Delete this record? This cannot be undone."))await deleteDoc(doc(db,b.dataset.c,id));
   }catch(err){alert(err.message)}
 });
@@ -174,6 +185,7 @@ document.addEventListener("submit",async e=>{
   e.preventDefault();
   const f=e.target,k=f.dataset.f,d=Object.fromEntries(new FormData(f));
   try{
+    if(k==="admin"){S.adminAttempt=true;S.msg="";try{await signInWithEmailAndPassword(auth,d.email,d.password)}catch(err){S.adminAttempt=false;throw err}return}
     if(k==="login"){
       if(e.submitter?.value==="up"){S.pendingName=d.name;await createUserWithEmailAndPassword(auth,d.email,d.password)}
       else await signInWithEmailAndPassword(auth,d.email,d.password);
@@ -184,7 +196,7 @@ document.addEventListener("submit",async e=>{
     if(k==="session")await addDoc(collection(db,"sessions"),{...d,attendance:{}});
     if(k==="att"){const att={};f.querySelectorAll("select").forEach(s=>att[s.dataset.pid]=s.value);await updateDoc(doc(db,"sessions",S.sel),{attendance:att});S.sel=null;render()}
     f.reset();
-  }catch(err){alert(err.message)}
+  }catch(err){alert(/invalid-credential|wrong-password|user-not-found/.test(err.code||"")?"Wrong email or password.":err.message)}
 });
 </script>
 </body>
