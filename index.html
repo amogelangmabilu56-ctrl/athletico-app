@@ -84,7 +84,8 @@ onAuthStateChanged(auth,async u=>{
     await setDoc(ref,{name:S.pendingName||u.email,email:u.email,role:"parent"});
     snap=await getDoc(ref);
   }
-  S.me={id:u.uid,...snap.data()};
+  const raw=snap.data();
+  S.me={id:u.uid,...raw,rawRole:raw.role,role:String(raw.role??"").trim().toLowerCase()};
   if(S.adminAttempt){S.adminAttempt=false;if(S.me.role!=="admin"){S.msg="This account is not an administrator.";await signOut(auth);return}}
   if(isStaff()){listen("teams","teams");listen("players","players");listen("sessions","sessions")}
   if(S.me.role==="admin")listen("users","users");
@@ -153,7 +154,7 @@ function render(){
   if(!S.me){el.innerHTML=loginHTML();return}
   const tabs=[...TABS];if(S.me.role==="admin")tabs.push(["users","Users"]);
   let body;
-  if(!isStaff())body=`<h2>Waiting for access</h2><div class="card"><p>Your account is created. Ask the club administrator to give you a role, then sign in again.</p></div>`;
+  if(!isStaff())body=`<h2>Waiting for access</h2><div class="card"><p>Your account is created. Ask the club administrator to give you a role, then sign in again.</p><p class="mut">Role on file: ${esc(JSON.stringify(S.me.rawRole??null))}. It must be exactly "admin", "manager" or "coach".</p></div>`;
   else body={dash:dashHTML,teams:teamsHTML,players:playersHTML,train:trainHTML,users:usersHTML}[S.view]();
   el.innerHTML=`<header><img class="badge" src="logo.jpg" alt=""><h1>Rustenburg Athletico<small>${esc(S.me.name)} · ${esc(S.me.role)}</small></h1><button class="ghost" style="color:#fff;border-color:#ffffff66" data-a="out">Sign out</button></header>
 ${isStaff()?`<nav>${tabs.map(([k,l])=>`<button class="${S.view===k?"on":"ghost"}" data-a="nav" data-id="${k}">${l}</button>`).join("")}</nav>`:""}<main>${body}</main>`;
