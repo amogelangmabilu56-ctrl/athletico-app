@@ -4,11 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Rustenburg Athletico – Team Management</title>
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="theme-color" content="#0e4d3a">
 <style>
 :root{--bg:#eef1ef;--card:#fff;--ink:#12201a;--mut:#5d6b64;--pitch:#0e4d3a;--gold:#e0a800;--line:#d9dfdc;--bad:#b3261e}
 @media(prefers-color-scheme:dark){:root{--bg:#0c1511;--card:#14221b;--ink:#e9f0ec;--mut:#98a89f;--line:#26382e;--pitch:#1b7a5a}}
 *{box-sizing:border-box}
-body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+body{position:relative;margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
 header{background:var(--pitch);color:#fff;padding:14px 18px;display:flex;align-items:center;gap:12px;border-bottom:4px solid var(--gold)}
 header h1{font-size:17px;margin:0;flex:1;letter-spacing:.2px}
 header small{display:block;font-weight:400;opacity:.8;font-size:12px}
@@ -39,6 +42,11 @@ th{font-size:13px;color:var(--mut);font-weight:600}
 .login{max-width:380px;margin:8vh auto;padding:0 16px}
 .login form{display:grid;gap:12px}
 .pill{display:inline-block;padding:2px 9px;border-radius:99px;background:var(--bg);border:1px solid var(--line);font-size:12px}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:url(logo-bg.png) center 55%/min(80vmin,620px) no-repeat;opacity:.10}
+@media(prefers-color-scheme:dark){body::before{opacity:.08}}
+.badge{width:46px;height:46px;border-radius:10px;background:#fff;object-fit:cover;flex:none;border:2px solid var(--gold)}
+.login-logo{display:block;width:150px;height:auto;margin:0 auto 12px;border-radius:14px}
+.login h2,.login p{text-align:center}
 </style>
 </head>
 <body>
@@ -81,7 +89,7 @@ onAuthStateChanged(auth,async u=>{
   S.ready=true;render();
 });
 
-function loginHTML(){return `<div class="login"><div class="card"><h2>Rustenburg Athletico</h2>
+function loginHTML(){return `<div class="login"><div class="card"><img class="login-logo" src="logo.jpg" alt="Athletico Football Club Rustenburg"><h2>Rustenburg Athletico</h2>
 <p class="mut">Sign in to manage teams, players and training.</p>
 <form data-f="login"><label>Full name (new accounts only)<input name="name" autocomplete="name"></label>
 <label>Email<input name="email" type="email" required autocomplete="email"></label>
@@ -138,7 +146,7 @@ function render(){
   let body;
   if(!isStaff())body=`<h2>Waiting for access</h2><div class="card"><p>Your account is created. Ask the club administrator to give you a role, then sign in again.</p></div>`;
   else body={dash:dashHTML,teams:teamsHTML,players:playersHTML,train:trainHTML,users:usersHTML}[S.view]();
-  el.innerHTML=`<header><h1>Rustenburg Athletico<small>${esc(S.me.name)} · ${esc(S.me.role)}</small></h1><button class="ghost" style="color:#fff;border-color:#ffffff66" data-a="out">Sign out</button></header>
+  el.innerHTML=`<header><img class="badge" src="logo.jpg" alt=""><h1>Rustenburg Athletico<small>${esc(S.me.name)} · ${esc(S.me.role)}</small></h1><button class="ghost" style="color:#fff;border-color:#ffffff66" data-a="out">Sign out</button></header>
 ${isStaff()?`<nav>${tabs.map(([k,l])=>`<button class="${S.view===k?"on":"ghost"}" data-a="nav" data-id="${k}">${l}</button>`).join("")}</nav>`:""}<main>${body}</main>`;
 }
 
