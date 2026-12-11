@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rustenburg Athletico – Team Management</title>
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="theme-color" content="#0e4d3a">
+<style>
+:root{--bg:#eef1ef;--card:#fff;--ink:#12201a;--mut:#5d6b64;--pitch:#0e4d3a;--gold:#e0a800;--line:#d9dfdc;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#0c1511;--card:#14221b;--ink:#e9f0ec;--mut:#98a89f;--line:#26382e;--pitch:#1b7a5a}}
+*{box-sizing:border-box}
+body{position:relative;margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--pitch);color:#fff;padding:14px 18px;display:flex;align-items:center;gap:12px;border-bottom:4px solid var(--gold)}
+header h1{font-size:17px;margin:0;flex:1;letter-spacing:.2px}
+header small{display:block;font-weight:400;opacity:.8;font-size:12px}
+nav{display:flex;gap:6px;overflow-x:auto;padding:10px 14px;background:var(--card);border-bottom:1px solid var(--line)}
+nav button{white-space:nowrap}
+main{max-width:980px;margin:0 auto;padding:16px}
+h2{font-size:20px;margin:4px 0 14px}
+h3{font-size:16px;margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.stat{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--gold);border-radius:6px;padding:12px 14px}
+.stat b{display:block;font-size:28px;line-height:1.1}
+.stat span{color:var(--mut)}
+form.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;align-items:end}
+label{display:grid;gap:4px;font-size:13px;color:var(--mut)}
+input,select{font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);width:100%}
+button{font:inherit;padding:9px 14px;border:0;border-radius:6px;background:var(--pitch);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button.on{background:var(--gold);color:#12201a;font-weight:600}
+button.del{background:transparent;color:var(--bad);padding:4px 8px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--gold);outline-offset:1px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:13px;color:var(--mut);font-weight:600}
+.wrap{overflow-x:auto}
+.mut{color:var(--mut)}
+.empty{color:var(--mut);padding:10px 0}
+.login{max-width:380px;margin:8vh auto;padding:0 16px}
+.login form{display:grid;gap:12px}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;background:var(--bg);border:1px solid var(--line);font-size:12px}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:url(logo-bg.png) center 55%/min(80vmin,620px) no-repeat;opacity:.10}
+@media(prefers-color-scheme:dark){body::before{opacity:.08}}
+.badge{width:46px;height:46px;border-radius:10px;background:#fff;object-fit:cover;flex:none;border:2px solid var(--gold)}
+.login-logo{display:block;width:150px;height:auto;margin:0 auto 12px;border-radius:14px}
+.login h2,.login p{text-align:center}
+.err{color:var(--bad);margin:0 0 10px}
+</style>
+</head>
+<body>
+<div id="app"><p style="padding:20px">Loading…</p></div>
+
+<script type="module">
+import {firebaseConfig} from "./firebase-config.js";
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,sendPasswordResetEmail,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,collection,doc,getDoc,setDoc,addDoc,updateDoc,deleteDoc,onSnapshot} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const app=initializeApp(firebaseConfig), auth=getAuth(app), db=getFirestore(app);
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const S={ready:false,me:null,teams:[],players:[],sessions:[],users:[],view:"dash",team:"",sel:null,pendingName:"",mode:"staff",msg:"",adminAttempt:false};
+const ROLES=["parent","coach","manager","admin"];
+const STATUS=["present","absent","late","excused"];
+const isStaff=()=>["admin","manager","coach"].includes(S.me?.role);
+const canManage=()=>["admin","manager"].includes(S.me?.role);
+const tn=id=>S.teams.find(t=>t.id===id)?.name||"–";
+const pct=pid=>{let t=0,p=0;S.sessions.forEach(s=>{const a=s.attendance?.[pid];if(a){t++;if(a==="present"||a==="late")p++}});return t?Math.round(p/t*100)+"%":"–"};
+const teamOpts=(sel="")=>S.teams.map(t=>`<option value="${t.id}" ${t.id===sel?"selected":""}>${esc(t.name)}</option>`).join("");
+
+let unsubs=[];
+function listen(name,key){unsubs.push(onSnapshot(collection(db,name),s=>{S[key]=s.docs.map(d=>({id:d.id,...d.data()}));render()},e=>console.error(name,e)))}
+function stop(){unsubs.forEach(u=>u());unsubs=[]}
+
+onAuthStateChanged(auth,async u=>{
+  stop();
+  if(!u){S.me=null;S.ready=true;return render()}
+  const ref=doc(db,"users",u.uid);
+  let snap=await getDoc(ref);
+  if(!snap.exists()){
+    await setDoc(ref,{name:S.pendingName||u.email,email:u.email,role:"parent"});
+    snap=await getDoc(ref);
+  }
+  const raw=snap.data();
+  S.me={id:u.uid,...raw,rawRole:raw.role,role:String(raw.role??"").trim().toLowerCase()};
+  if(S.adminAttempt){S.adminAttempt=false;if(S.me.role!=="admin"){S.msg="This account is not an administrator.";await signOut(auth);return}}
+  if(isStaff()){listen("teams","teams");listen("players","players");listen("sessions","sessions")}
+  if(S.me.role==="admin")listen("users","users");
+  S.ready=true;render();
+});
+
+function loginHTML(){
+  const adm=S.mode==="admin";
+  const tabs=`<div style="display:flex;gap:6px;margin-bottom:14px"><button type="button" class="${adm?"ghost":"on"}" style="flex:1" data-a="mode" data-id="staff">Staff / Parent</button><button type="button" class="${adm?"on":"ghost"}" style="flex:1" data-a="mode" data-id="admin">Admin</button></div>`;
+  const msg=S.msg?`<p class="err">${esc(S.msg)}</p>`:"";
+  const form=adm?`<form data-f="admin"><label>Admin email<input name="email" type="email" required autocomplete="email"></label>
+<label>Password<input name="password" type="password" required autocomplete="current-password"></label>
+<button>Sign in as admin</button><button type="button" class="ghost" data-a="reset">Forgot password?</button></form>`
+  :`<form data-f="login"><label>Full name (new accounts only)<input name="name" autocomplete="name"></label>
+<label>Email<input name="email" type="email" required autocomplete="email"></label>
+<label>Password (6+ characters)<input name="password" type="password" required minlength="6" autocomplete="current-password"></label>
+<div style="display:flex;gap:8px"><button value="in">Sign in</button><button class="ghost" value="up">Create account</button></div></form>`;
+  return `<div class="login"><div class="card"><img class="login-logo" src="logo.jpg" alt="Athletico Football Club Rustenburg"><h2>Rustenburg Athletico</h2>
+<p class="mut">${adm?"Administrator access only.":"Sign in to manage teams, players and training."}</p>${tabs}${msg}${form}</div></div>`}
+
+const TABS=[["dash","Dashboard"],["teams","Teams"],["players","Players"],["train","Training"]];
+
+function dashHTML(){
+  const today=new Date().toISOString().slice(0,10);
+  const up=S.sessions.filter(s=>s.date>=today).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,5);
+  let t=0,p=0;S.sessions.forEach(s=>Object.values(s.attendance||{}).forEach(a=>{t++;if(a==="present"||a==="late")p++}));
+  return `<h2>Dashboard</h2><div class="stats">
+<div class="stat"><b>${S.players.length}</b><span>Registered players</span></div>
+<div class="stat"><b>${S.teams.length}</b><span>Teams</span></div>
+<div class="stat"><b>${S.sessions.length}</b><span>Training sessions</span></div>
+<div class="stat"><b>${t?Math.round(p/t*100)+"%":"–"}</b><span>Overall attendance</span></div></div>
+<div class="card"><h3>Upcoming training</h3>${up.length?`<table>${up.map(s=>`<tr><td>${esc(s.date)}</td><td>${esc(tn(s.teamId))}</td><td class="mut">${esc(s.venue)}</td></tr>`).join("")}</table>`:`<p class="empty">No upcoming sessions. Add one under Training.</p>`}</div>`}
+
+function teamsHTML(){
+  return `<h2>Teams</h2>${canManage()?`<div class="card"><form class="row" data-f="team"><label>Team name (e.g. U13)<input name="name" required></label><button>Add team</button></form></div>`:""}
+<div class="card">${S.teams.length?`<table><tr><th>Team</th><th>Players</th><th></th></tr>${S.teams.map(t=>`<tr><td>${esc(t.name)}</td><td>${S.players.filter(p=>p.teamId===t.id).length}</td><td>${canManage()?`<button class="del" data-a="del" data-c="teams" data-id="${t.id}">Delete</button>`:""}</td></tr>`).join("")}</table>`:`<p class="empty">No teams yet. Add U11, U13, U15 or U17 to begin.</p>`}</div>`}
+
+function playersHTML(){
+  const list=S.players.filter(p=>!S.team||p.teamId===S.team).sort((a,b)=>a.name.localeCompare(b.name));
+  return `<h2>Players</h2>${canManage()?`<div class="card"><h3>Register a player</h3><form class="row" data-f="player">
+<label>Full name<input name="name" required></label><label>Date of birth<input name="dob" type="date" required></label>
+<label>Team<select name="teamId" required><option value="">Choose…</option>${teamOpts()}</select></label>
+<label>Position<input name="position"></label><label>Jersey no.<input name="jersey" type="number" min="0"></label>
+<label>Guardian name<input name="guardian" required></label><label>Guardian phone<input name="phone" type="tel" required></label>
+<button>Save player</button></form></div>`:""}
+<div class="card"><label style="max-width:240px;margin-bottom:10px">Show team<select data-a="filter"><option value="">All teams</option>${teamOpts(S.team)}</select></label>
+${list.length?`<div class="wrap"><table><tr><th>#</th><th>Name</th><th>Team</th><th>Position</th><th>Guardian</th><th>Attendance</th><th></th></tr>${list.map(p=>`<tr><td>${esc(p.jersey)}</td><td>${esc(p.name)}<div class="mut">${esc(p.dob)}</div></td><td>${esc(tn(p.teamId))}</td><td>${esc(p.position)}</td><td>${esc(p.guardian)}<div class="mut">${esc(p.phone)}</div></td><td>${pct(p.id)}</td><td>${canManage()?`<button class="del" data-a="del" data-c="players" data-id="${p.id}">Delete</button>`:""}</td></tr>`).join("")}</table></div>`:`<p class="empty">No players to show.</p>`}</div>`}
+
+function trainHTML(){
+  const ss=[...S.sessions].sort((a,b)=>b.date.localeCompare(a.date));
+  const cur=S.sessions.find(s=>s.id===S.sel);
+  let panel="";
+  if(cur){const pl=S.players.filter(p=>p.teamId===cur.teamId);
+    panel=`<div class="card"><h3>Attendance: ${esc(tn(cur.teamId))}, ${esc(cur.date)}</h3>${pl.length?`<form data-f="att"><table>${pl.map(p=>`<tr><td>${esc(p.name)}</td><td><select data-pid="${p.id}">${STATUS.map(x=>`<option ${cur.attendance?.[p.id]===x?"selected":""}>${x}</option>`).join("")}</select></td></tr>`).join("")}</table><p><button>Save attendance</button> <button type="button" class="ghost" data-a="close">Close</button></p></form>`:`<p class="empty">This team has no players yet.</p><button class="ghost" data-a="close">Close</button>`}</div>`}
+  return `<h2>Training</h2>${panel}<div class="card"><h3>Schedule a session</h3><form class="row" data-f="session">
+<label>Team<select name="teamId" required><option value="">Choose…</option>${teamOpts()}</select></label>
+<label>Date<input name="date" type="date" required></label><label>Venue<input name="venue" required></label><button>Add session</button></form></div>
+<div class="card">${ss.length?`<table><tr><th>Date</th><th>Team</th><th>Venue</th><th>Present</th><th></th></tr>${ss.map(s=>{const v=Object.values(s.attendance||{});return `<tr><td>${esc(s.date)}</td><td>${esc(tn(s.teamId))}</td><td>${esc(s.venue)}</td><td>${v.length?v.filter(a=>a==="present"||a==="late").length+"/"+v.length:"–"}</td><td><button class="ghost" data-a="att" data-id="${s.id}">Mark attendance</button> ${canManage()?`<button class="del" data-a="del" data-c="sessions" data-id="${s.id}">Delete</button>`:""}</td></tr>`}).join("")}</table>`:`<p class="empty">No sessions yet.</p>`}</div>`}
+
+function usersHTML(){
+  return `<h2>Users and roles</h2><div class="card"><p class="mut">New accounts start as parent with no access. Give staff the role they need.</p><table><tr><th>Name</th><th>Email</th><th>Role</th></tr>${S.users.map(u=>`<tr><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td><select data-a="role" data-id="${u.id}">${ROLES.map(r=>`<option ${u.role===r?"selected":""}>${r}</option>`).join("")}</select></td></tr>`).join("")}</table></div>`}
+
+function render(){
+  const el=$("#app");
+  if(!S.ready)return;
+  if(!S.me){el.innerHTML=loginHTML();return}
+  const tabs=[...TABS];if(S.me.role==="admin")tabs.push(["users","Users"]);
+  let body;
+  if(!isStaff())body=`<h2>Waiting for access</h2><div class="card"><p>Your account is created. Ask the club administrator to give you a role, then sign in again.</p><p class="mut">Role on file: ${esc(JSON.stringify(S.me.rawRole??null))}. It must be exactly "admin", "manager" or "coach".</p></div>`;
+  else body={dash:dashHTML,teams:teamsHTML,players:playersHTML,train:trainHTML,users:usersHTML}[S.view]();
+  el.innerHTML=`<header><img class="badge" src="logo.jpg" alt=""><h1>Rustenburg Athletico<small>${esc(S.me.name)} · ${esc(S.me.role)}</small></h1><button class="ghost" style="color:#fff;border-color:#ffffff66" data-a="out">Sign out</button></header>
+${isStaff()?`<nav>${tabs.map(([k,l])=>`<button class="${S.view===k?"on":"ghost"}" data-a="nav" data-id="${k}">${l}</button>`).join("")}</nav>`:""}<main>${body}</main>`;
+}
+
+document.addEventListener("click",async e=>{
+  const b=e.target.closest("[data-a]");if(!b||b.tagName==="SELECT")return;
+  const a=b.dataset.a,id=b.dataset.id;
+  try{
+    if(a==="nav"){S.view=id;S.sel=null;render()}
+    else if(a==="out")await signOut(auth);
+    else if(a==="att"){S.sel=id;render()}
+    else if(a==="close"){S.sel=null;render()}
+    else if(a==="mode"){S.mode=id;S.msg="";render()}
+    else if(a==="reset"){const em=document.querySelector('form[data-f="admin"] [name=email]')?.value.trim();if(!em){alert("Type your admin email first, then tap Forgot password.");return}await sendPasswordResetEmail(auth,em);alert("If that email has an account, a reset link is on its way. Check your inbox and spam.")}
+    else if(a==="del"&&confirm("Delete this record? This cannot be undone."))await deleteDoc(doc(db,b.dataset.c,id));
+  }catch(err){alert(err.message)}
+});
+
+document.addEventListener("change",async e=>{
+  const t=e.target,a=t.dataset.a;
+  try{
+    if(a==="filter"){S.team=t.value;render()}
+    if(a==="role")await updateDoc(doc(db,"users",t.dataset.id),{role:t.value});
+  }catch(err){alert(err.message)}
+});
+
+document.addEventListener("submit",async e=>{
+  e.preventDefault();
+  const f=e.target,k=f.dataset.f,d=Object.fromEntries(new FormData(f));
+  try{
+    if(k==="admin"){S.adminAttempt=true;S.msg="";try{await signInWithEmailAndPassword(auth,d.email,d.password)}catch(err){S.adminAttempt=false;throw err}return}
+    if(k==="login"){
+      if(e.submitter?.value==="up"){S.pendingName=d.name;await createUserWithEmailAndPassword(auth,d.email,d.password)}
+      else await signInWithEmailAndPassword(auth,d.email,d.password);
+      return;
+    }
+    if(k==="team")await addDoc(collection(db,"teams"),{name:d.name});
+    if(k==="player")await addDoc(collection(db,"players"),d);
+    if(k==="session")await addDoc(collection(db,"sessions"),{...d,attendance:{}});
+    if(k==="att"){const att={};f.querySelectorAll("select").forEach(s=>att[s.dataset.pid]=s.value);await updateDoc(doc(db,"sessions",S.sel),{attendance:att});S.sel=null;render()}
+    f.reset();
+  }catch(err){alert(/invalid-credential|wrong-password|user-not-found/.test(err.code||"")?"Wrong email or password.":err.message)}
+});
+</script>
+</body>
+</html>
